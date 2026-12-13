@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#4f46e5">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Mere Kaam</title>
+<style>
+  :root {
+    --bg: #f4f5fb;
+    --card: #ffffff;
+    --text: #1f2937;
+    --muted: #6b7280;
+    --primary: #4f46e5;
+    --primary-soft: #eef2ff;
+    --danger: #ef4444;
+    --border: #e5e7eb;
+    --shadow: 0 2px 10px rgba(0,0,0,.06);
+  }
+  body.dark {
+    --bg: #0f172a;
+    --card: #1e293b;
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --primary: #818cf8;
+    --primary-soft: #312e81;
+    --border: #334155;
+    --shadow: 0 2px 10px rgba(0,0,0,.4);
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+    transition: background .2s, color .2s;
+  }
+  .wrap { max-width: 560px; margin: 0 auto; padding: 16px; }
+  header {
+    display: flex; align-items: center; justify-content: space-between;
+    margin: 8px 0 16px;
+  }
+  h1 { font-size: 1.6rem; margin: 0; }
+  .sub { color: var(--muted); font-size: .9rem; margin-top: 2px; }
+  .icon-btn {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 12px; width: 42px; height: 42px;
+    font-size: 1.2rem; cursor: pointer; box-shadow: var(--shadow);
+  }
+  .progress {
+    background: var(--card); border-radius: 16px; padding: 14px 16px;
+    box-shadow: var(--shadow); margin-bottom: 14px;
+  }
+  .progress-top { display: flex; justify-content: space-between; font-size: .9rem; color: var(--muted); }
+  .bar { height: 8px; background: var(--primary-soft); border-radius: 99px; margin-top: 10px; overflow: hidden; }
+  .bar > div { height: 100%; width: 0; background: var(--primary); border-radius: 99px; transition: width .3s; }
+  .add { display: flex; gap: 8px; margin-bottom: 14px; }
+  .add input {
+    flex: 1; padding: 14px; font-size: 1rem; border-radius: 14px;
+    border: 1px solid var(--border); background: var(--card); color: var(--text);
+    outline: none; box-shadow: var(--shadow);
+  }
+  .add input:focus { border-color: var(--primary); }
+  .add button {
+    padding: 0 20px; border: none; border-radius: 14px; background: var(--primary);
+    color: #fff; font-size: 1rem; font-weight: 600; cursor: pointer; box-shadow: var(--shadow);
+  }
+  .filters { display: flex; gap: 8px; margin-bottom: 14px; }
+  .filters button {
+    flex: 1; padding: 10px; border-radius: 12px; border: 1px solid var(--border);
+    background: var(--card); color: var(--muted); font-size: .9rem; cursor: pointer;
+  }
+  .filters button.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li {
+    display: flex; align-items: center; gap: 12px;
+    background: var(--card); border-radius: 14px; padding: 14px;
+    margin-bottom: 10px; box-shadow: var(--shadow);
+    animation: pop .2s ease;
+  }
+  @keyframes pop { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  .check {
+    width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--primary);
+    background: transparent; cursor: pointer; flex-shrink: 0; color: #fff; font-size: .9rem;
+    display: flex; align-items: center; justify-content: center;
+  }
+  li.done .check { background: var(--primary); }
+  .txt { flex: 1; word-break: break-word; }
+  li.done .txt { text-decoration: line-through; color: var(--muted); }
+  .del { background: none; border: none; color: var(--danger); font-size: 1.2rem; cursor: pointer; padding: 4px 8px; }
+  .empty { text-align: center; color: var(--muted); padding: 40px 10px; }
+  .empty .big { font-size: 2.6rem; }
+  .clear {
+    display: block; margin: 16px auto 0; background: none; border: none;
+    color: var(--muted); text-decoration: underline; font-size: .85rem; cursor: pointer;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>📝 Mere Kaam</h1>
+      <div class="sub" id="date"></div>
+    </div>
+    <button class="icon-btn" id="theme" aria-label="Theme badlo">🌙</button>
+  </header>
+
+  <div class="progress">
+    <div class="progress-top"><span id="stat">0 / 0 pure hue</span><span id="pct">0%</span></div>
+    <div class="bar"><div id="fill"></div></div>
+  </div>
+
+  <form class="add" id="form">
+    <input id="input" type="text" placeholder="Naya kaam likho..." maxlength="120" autocomplete="off">
+    <button type="submit">Add</button>
+  </form>
+
+  <div class="filters" id="filters">
+    <button data-f="all" class="active">Sab</button>
+    <button data-f="pending">Baaki</button>
+    <button data-f="done">Ho gaye</button>
+  </div>
+
+  <ul id="list"></ul>
+  <button class="clear" id="clear">Pure ho chuke kaam hatao</button>
+</div>
+
+<script>
+  const KEY = "mere-kaam-v1";
+  const $ = (id) => document.getElementById(id);
+  let tasks = [];
+  let filter = "all";
+
+  // Safe storage (kabhi kabhi browser block kar deta hai)
+  function load() {
+    try { tasks = JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) { tasks = []; }
+    try { if (localStorage.getItem(KEY + "-dark") === "1") document.body.classList.add("dark"); } catch (e) {}
+  }
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify(tasks)); } catch (e) {}
+  }
+
+  function render() {
+    const list = $("list");
+    list.innerHTML = "";
+    const shown = tasks.filter(t =>
+      filter === "all" ? true : filter === "done" ? t.done : !t.done);
+
+    if (!shown.length) {
+      list.innerHTML = '<div class="empty"><div class="big">✨</div>' +
+        (filter === "done" ? "Abhi koi kaam pura nahi hua" :
+         filter === "pending" ? "Sab kaam ho gaye, badhiya!" : "Abhi koi kaam nahi. Upar se add karo!") + '</div>';
+    }
+
+    shown.forEach(t => {
+      const li = document.createElement("li");
+      if (t.done) li.className = "done";
+
+      const c = document.createElement("button");
+      c.className = "check";
+      c.textContent = t.done ? "✓" : "";
+      c.setAttribute("aria-label", "Pura hua");
+      c.onclick = () => { t.done = !t.done; save(); render(); };
+
+      const s = document.createElement("span");
+      s.className = "txt";
+      s.textContent = t.text; // textContent = safe
+
+      const d = document.createElement("button");
+      d.className = "del";
+      d.textContent = "✕";
+      d.setAttribute("aria-label", "Hatao");
+      d.onclick = () => { tasks = tasks.filter(x => x.id !== t.id); save(); render(); };
+
+      li.append(c, s, d);
+      list.appendChild(li);
+    });
+
+    const total = tasks.length;
+    const done = tasks.filter(t => t.done).length;
+    const pct = total ? Math.round(done / total * 100) : 0;
+    $("stat").textContent = done + " / " + total + " pure hue";
+    $("pct").textContent = pct + "%";
+    $("fill").style.width = pct + "%";
+  }
+
+  $("form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const v = $("input").value.trim();
+    if (!v) return;
+    tasks.unshift({ id: Date.now(), text: v, done: false });
+    $("input").value = "";
+    save(); render();
+  });
+
+  $("filters").addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    filter = b.dataset.f;
+    document.querySelectorAll("#filters button").forEach(x => x.classList.toggle("active", x === b));
+    render();
+  });
+
+  $("clear").onclick = () => {
+    if (!tasks.some(t => t.done)) return;
+    if (confirm("Pure ho chuke saare kaam hata dein?")) {
+      tasks = tasks.filter(t => !t.done);
+      save(); render();
+    }
+  };
+
+  $("theme").onclick = () => {
+    const dark = document.body.classList.toggle("dark");
+    $("theme").textContent = dark ? "☀️" : "🌙";
+    try { localStorage.setItem(KEY + "-dark", dark ? "1" : "0"); } catch (e) {}
+  };
+
+  $("date").textContent = new Date().toLocaleDateString("en-IN", {
+    weekday: "long", day: "numeric", month: "long"
+  });
+
+  load();
+  $("theme").textContent = document.body.classList.contains("dark") ? "☀️" : "🌙";
+  render();
+</script>
+</body>
+</html>
