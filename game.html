@@ -1,0 +1,535 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#10151c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>ZONE ZERO - Survival Arena</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+  html, body { margin: 0; height: 100%; background: #10151c; overflow: hidden; touch-action: none; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  canvas { display: block; position: fixed; inset: 0; }
+  .overlay {
+    position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    background: radial-gradient(ellipse at center, rgba(16,21,28,.82), rgba(5,8,12,.96)); color: #fff; text-align: center; padding: 24px; z-index: 5;
+  }
+  .overlay.hidden { display: none; }
+  .logo { font-size: 2.8rem; font-weight: 900; letter-spacing: 3px; line-height: 1; }
+  .logo span { color: #ff4d4d; }
+  .tag { color: #9fb3c8; margin: 10px 0 22px; font-size: 1rem; }
+  .how { background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.12); border-radius: 14px; padding: 14px 16px; max-width: 360px; font-size: .92rem; line-height: 1.6; color: #d6e2ee; margin-bottom: 24px; text-align: left; }
+  .how b { color: #fff; }
+  button.play {
+    background: linear-gradient(180deg, #ff6b4d, #e8341c); color: #fff; border: none; border-radius: 14px;
+    padding: 16px 46px; font-size: 1.2rem; font-weight: 800; letter-spacing: 1px; cursor: pointer;
+    box-shadow: 0 6px 24px rgba(232,52,28,.5);
+  }
+  button.play:active { transform: scale(.97); }
+  .res { font-size: 2.4rem; font-weight: 900; margin-bottom: 8px; }
+  .res.win { color: #ffd54a; }
+  .res.lose { color: #ff6b6b; }
+  .stats { color: #cfe0f0; margin-bottom: 24px; line-height: 1.8; font-size: 1.05rem; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div class="overlay" id="menu">
+  <div class="logo">ZONE <span>ZERO</span></div>
+  <div class="tag">Survival Arena &bull; 20 players &bull; 1 winner</div>
+  <div class="how">
+    <b>Phone:</b> left side = chalo, right side = nishana + goli (ungli ko jis taraf kheecho).<br>
+    <b>PC:</b> WASD = chalo, mouse = nishana, click = goli.<br>
+    Laal zone se bacho, 💚 medkit uthao, aakhri tak zinda raho!
+  </div>
+  <button class="play" id="start">KHELO</button>
+</div>
+
+<div class="overlay hidden" id="end">
+  <div class="res" id="res"></div>
+  <div class="stats" id="stats"></div>
+  <button class="play" id="again">PHIR SE KHELO</button>
+</div>
+
+<script>
+(() => {
+  const cv = document.getElementById("c");
+  const ctx = cv.getContext("2d");
+  let W = 0, H = 0, dpr = 1;
+  function resize() {
+    dpr = window.devicePixelRatio || 1;
+    W = innerWidth; H = innerHeight;
+    cv.width = W * dpr; cv.height = H * dpr;
+    cv.style.width = W + "px"; cv.style.height = H + "px";
+  }
+  addEventListener("resize", resize); resize();
+
+  const WORLD = 2400;
+  const rand = (a, b) => a + Math.random() * (b - a);
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const lerp = (a, b, k) => a + (b - a) * k;
+  const isTouch = "ontouchstart" in window || navigator.maxTouchPoints > 0;
+
+  const PHASES = [
+    { hold: 20, shrink: 20, r: 1100 },
+    { hold: 15, shrink: 20, r: 650 },
+    { hold: 12, shrink: 15, r: 320 },
+    { hold: 10, shrink: 15, r: 130 },
+    { hold: 8,  shrink: 12, r: 30 }
+  ];
+
+  let state = "menu";
+  let player, bots, bullets, obstacles, pickups, zone, feed, kills, time, flash, shake;
+
+  function mk(x, y, name, isP) {
+    return { x, y, r: 16, hp: 100, name, isP, alive: true, ang: rand(0, 6.28), cool: rand(0, 1),
+             wa: rand(0, 6.28), wt: rand(1, 3), strafe: Math.random() < .5 ? 1 : -1, st: rand(1, 3), hit: 0 };
+  }
+
+  function init() {
+    obstacles = []; bullets = []; pickups = []; feed = []; kills = 0; time = 0; flash = 0; shake = 0;
+    const spawns = [];
+    player = mk(rand(700, 1700), rand(700, 1700), "You", true);
+    spawns.push(player);
+    bots = [];
+    for (let i = 0; i < 19; i++) {
+      let x, y, t = 0;
+      do { x = rand(120, WORLD - 120); y = rand(120, WORLD - 120); t++; }
+      while (t < 60 && !spawns.every(s => Math.hypot(s.x - x, s.y - y) > 260));
+      const b = mk(x, y, "Bot " + (i + 1), false);
+      bots.push(b); spawns.push(b);
+    }
+    const free = (x, y, m) => spawns.every(s => Math.hypot(s.x - x, s.y - y) > m);
+    for (let n = 0; n < 75; n++) {
+      const r = rand(20, 34); let x, y, t = 0;
+      do { x = rand(40, WORLD - 40); y = rand(40, WORLD - 40); t++; } while (t < 30 && !free(x, y, r + 60));
+      obstacles.push({ t: "c", x, y, r });
+    }
+    for (let n = 0; n < 45; n++) {
+      const w = rand(50, 120), h = rand(40, 90); let x, y, t = 0;
+      do { x = rand(40, WORLD - 140); y = rand(40, WORLD - 140); t++; } while (t < 30 && !free(x + w / 2, y + h / 2, 100));
+      obstacles.push({ t: "r", x, y, w, h });
+    }
+    for (let n = 0; n < 45; n++) {
+      let x, y, t = 0;
+      do { x = rand(60, WORLD - 60); y = rand(60, WORLD - 60); t++; } while (t < 20 && inObs(x, y, 24));
+      pickups.push({ x, y });
+    }
+    zone = { x: WORLD / 2, y: WORLD / 2, r: 1700, fx: 0, fy: 0, fr: 0, tx: 0, ty: 0, tr: 0, phase: 0, state: "hold", t: 0 };
+    nextPhase();
+  }
+
+  function inObs(x, y, pad) {
+    for (const o of obstacles) {
+      if (o.t === "c") { if (Math.hypot(x - o.x, y - o.y) < o.r + pad) return true; }
+      else if (x > o.x - pad && x < o.x + o.w + pad && y > o.y - pad && y < o.y + o.h + pad) return true;
+    }
+    return false;
+  }
+
+  function nextPhase() {
+    const p = PHASES[zone.phase];
+    if (!p) { zone.state = "final"; return; }
+    zone.state = "hold"; zone.t = 0;
+    zone.fx = zone.x; zone.fy = zone.y; zone.fr = zone.r;
+    zone.tr = p.r;
+    const a = rand(0, 6.28), d = rand(0, (zone.r - p.r) * .7);
+    zone.tx = zone.x + Math.cos(a) * d; zone.ty = zone.y + Math.sin(a) * d;
+  }
+
+  function resolve(e) {
+    for (const o of obstacles) {
+      if (o.t === "c") {
+        const dx = e.x - o.x, dy = e.y - o.y, d = Math.hypot(dx, dy), m = e.r + o.r;
+        if (d < m && d > 0) { e.x = o.x + dx / d * m; e.y = o.y + dy / d * m; }
+      } else {
+        const cx = clamp(e.x, o.x, o.x + o.w), cy = clamp(e.y, o.y, o.y + o.h);
+        const dx = e.x - cx, dy = e.y - cy, d = Math.hypot(dx, dy);
+        if (d < e.r) {
+          if (d > 0) { e.x = cx + dx / d * e.r; e.y = cy + dy / d * e.r; }
+          else { e.y = o.y - e.r; }
+        }
+      }
+    }
+    e.x = clamp(e.x, e.r, WORLD - e.r);
+    e.y = clamp(e.y, e.r, WORLD - e.r);
+  }
+
+  function addFeed(t) { feed.unshift({ t, life: 5 }); if (feed.length > 4) feed.pop(); }
+
+  function damage(e, dmg, by) {
+    if (!e.alive) return;
+    e.hp -= dmg; e.hit = .1;
+    if (e.isP && dmg >= 1) {
+      flash = .3; shake = 6;
+      try { navigator.vibrate && navigator.vibrate(25); } catch (_) {}
+    }
+    if (e.hp <= 0) {
+      e.hp = 0; e.alive = false;
+      if (by === player && !e.isP) kills++;
+      const who = e.isP ? "Aap" : e.name;
+      addFeed(by ? (by.isP ? "Aap" : by.name) + "  ➜  " + who : who + " zone mein khatam");
+      if (e.isP) endGame(false);
+    }
+  }
+
+  function shoot(e, ang, dmg, spread) {
+    const a = ang + rand(-spread, spread), c = Math.cos(a), s = Math.sin(a);
+    bullets.push({ x: e.x + c * 24, y: e.y + s * 24, vx: c * 800, vy: s * 800, life: .8, o: e, d: dmg });
+  }
+
+  // ---------- Input ----------
+  const keys = {};
+  const mouse = { x: 0, y: 0, down: false };
+  addEventListener("keydown", e => { keys[e.key.toLowerCase()] = true; });
+  addEventListener("keyup", e => { keys[e.key.toLowerCase()] = false; });
+  cv.addEventListener("mousemove", e => { mouse.x = e.clientX; mouse.y = e.clientY; });
+  cv.addEventListener("mousedown", e => { mouse.x = e.clientX; mouse.y = e.clientY; mouse.down = true; });
+  addEventListener("mouseup", () => { mouse.down = false; });
+
+  const touches = {};
+  const R = 55;
+  cv.addEventListener("touchstart", e => {
+    e.preventDefault();
+    for (const t of e.changedTouches)
+      touches[t.identifier] = { side: t.clientX < W / 2 ? "m" : "a", ox: t.clientX, oy: t.clientY, x: t.clientX, y: t.clientY };
+  }, { passive: false });
+  cv.addEventListener("touchmove", e => {
+    e.preventDefault();
+    for (const t of e.changedTouches) { const o = touches[t.identifier]; if (o) { o.x = t.clientX; o.y = t.clientY; } }
+  }, { passive: false });
+  const tend = e => { for (const t of e.changedTouches) delete touches[t.identifier]; };
+  cv.addEventListener("touchend", tend, { passive: false });
+  cv.addEventListener("touchcancel", tend, { passive: false });
+
+  function stick(side) {
+    for (const id in touches) {
+      const t = touches[id];
+      if (t.side === side) {
+        let dx = (t.x - t.ox) / R, dy = (t.y - t.oy) / R;
+        const l = Math.hypot(dx, dy);
+        if (l > 1) { dx /= l; dy /= l; }
+        return { on: true, dx, dy, mag: Math.min(1, l), ox: t.ox, oy: t.oy };
+      }
+    }
+    return { on: false, dx: 0, dy: 0, mag: 0 };
+  }
+
+  // ---------- Update ----------
+  function nearestTarget(b, range) {
+    let best = null, bd = range;
+    const list = [player].concat(bots);
+    for (const e of list) {
+      if (e === b || !e.alive) continue;
+      const d = Math.hypot(e.x - b.x, e.y - b.y);
+      if (d < bd) { bd = d; best = e; }
+    }
+    return { best, bd };
+  }
+
+  function updateBot(b, dt) {
+    b.cool -= dt; b.hit = Math.max(0, b.hit - dt);
+    const zd = Math.hypot(b.x - zone.x, b.y - zone.y);
+    const { best, bd } = nearestTarget(b, 420);
+    let vx = 0, vy = 0, sp = 115;
+
+    if (zd > zone.r - 80) {
+      const a = Math.atan2(zone.y - b.y, zone.x - b.x);
+      vx = Math.cos(a); vy = Math.sin(a); sp = 150; b.ang = a;
+    } else if (best) {
+      const a = Math.atan2(best.y - b.y, best.x - b.x);
+      b.ang = a;
+      b.st -= dt; if (b.st <= 0) { b.strafe *= -1; b.st = rand(1, 2.5); }
+      if (bd > 230) { vx = Math.cos(a); vy = Math.sin(a); }
+      else { vx = Math.cos(a + Math.PI / 2) * b.strafe; vy = Math.sin(a + Math.PI / 2) * b.strafe; }
+      if (b.cool <= 0 && bd < 380) { shoot(b, a, 7, .16); b.cool = rand(.5, .8); }
+    } else {
+      b.wt -= dt;
+      if (b.wt <= 0) { b.wa = rand(0, 6.28); b.wt = rand(1, 3); }
+      vx = Math.cos(b.wa); vy = Math.sin(b.wa); b.ang = b.wa;
+    }
+    b.x += vx * sp * dt; b.y += vy * sp * dt;
+    const ox = b.x, oy = b.y;
+    resolve(b);
+    if (Math.hypot(b.x - ox, b.y - oy) > 0.5) b.wa = rand(0, 6.28);
+  }
+
+  function update(dt) {
+    time += dt;
+    flash = Math.max(0, flash - dt); shake = Math.max(0, shake - dt * 20);
+    for (const f of feed) f.life -= dt;
+    feed = feed.filter(f => f.life > 0);
+
+    // zone
+    zone.t += dt;
+    if (zone.state === "hold") {
+      if (zone.t >= PHASES[zone.phase].hold) { zone.state = "shrink"; zone.t = 0; }
+    } else if (zone.state === "shrink") {
+      const p = PHASES[zone.phase], k = Math.min(1, zone.t / p.shrink);
+      zone.x = lerp(zone.fx, zone.tx, k); zone.y = lerp(zone.fy, zone.ty, k); zone.r = lerp(zone.fr, zone.tr, k);
+      if (k >= 1) { zone.phase++; nextPhase(); }
+    }
+
+    // player
+    if (player.alive) {
+      const ms = stick("m"), as = stick("a");
+      let mx = 0, my = 0;
+      if (keys["a"] || keys["arrowleft"]) mx -= 1;
+      if (keys["d"] || keys["arrowright"]) mx += 1;
+      if (keys["w"] || keys["arrowup"]) my -= 1;
+      if (keys["s"] || keys["arrowdown"]) my += 1;
+      const l = Math.hypot(mx, my); if (l > 0) { mx /= l; my /= l; }
+      if (ms.on) { mx = ms.dx; my = ms.dy; }
+      player.x += mx * 190 * dt; player.y += my * 190 * dt;
+      resolve(player);
+
+      let fire = false;
+      if (as.on) {
+        if (as.mag > .25) { player.ang = Math.atan2(as.dy, as.dx); fire = true; }
+      } else if (!isTouch || mouse.down) {
+        if (mouse.x || mouse.y) player.ang = Math.atan2(mouse.y - H / 2, mouse.x - W / 2);
+        if (mouse.down) fire = true;
+      }
+      player.cool -= dt; player.hit = Math.max(0, player.hit - dt);
+      if (fire && player.cool <= 0) { shoot(player, player.ang, 12, .03); player.cool = .14; }
+    }
+
+    for (const b of bots) if (b.alive) updateBot(b, dt);
+
+    // bullets
+    for (let i = bullets.length - 1; i >= 0; i--) {
+      const b = bullets[i];
+      b.x += b.vx * dt; b.y += b.vy * dt; b.life -= dt;
+      let dead = b.life <= 0;
+      if (!dead) {
+        for (const o of obstacles) {
+          if (o.t === "c" ? Math.hypot(b.x - o.x, b.y - o.y) < o.r
+                          : (b.x > o.x && b.x < o.x + o.w && b.y > o.y && b.y < o.y + o.h)) { dead = true; break; }
+        }
+      }
+      if (!dead) {
+        const list = [player].concat(bots);
+        for (const e of list) {
+          if (!e.alive || e === b.o) continue;
+          if (Math.hypot(e.x - b.x, e.y - b.y) < e.r + 3) { damage(e, b.d, b.o); dead = true; break; }
+        }
+      }
+      if (dead) bullets.splice(i, 1);
+    }
+
+    // zone damage + pickups
+    const dps = 3 + zone.phase * 2;
+    for (const e of [player].concat(bots)) {
+      if (!e.alive) continue;
+      if (Math.hypot(e.x - zone.x, e.y - zone.y) > zone.r) damage(e, dps * dt, null);
+      if (!e.alive) continue;
+      if (e.hp < 100) {
+        for (let i = pickups.length - 1; i >= 0; i--) {
+          if (Math.hypot(e.x - pickups[i].x, e.y - pickups[i].y) < 28) {
+            e.hp = Math.min(100, e.hp + 35); pickups.splice(i, 1); break;
+          }
+        }
+      }
+    }
+
+    if (state === "play" && player.alive && !bots.some(b => b.alive)) endGame(true);
+  }
+
+  function endGame(won) {
+    if (state !== "play") return;
+    state = "over";
+    const left = bots.filter(b => b.alive).length;
+    const place = won ? 1 : left + 1;
+    const res = document.getElementById("res");
+    res.className = "res " + (won ? "win" : "lose");
+    res.textContent = won ? "🏆 AAP JEET GAYE!" : "💀 Aap out ho gaye";
+    const m = Math.floor(time / 60), s = Math.floor(time % 60);
+    document.getElementById("stats").innerHTML =
+      "Rank: <b>#" + place + "</b> / 20<br>Kills: <b>" + kills + "</b><br>Time: <b>" + m + ":" + String(s).padStart(2, "0") + "</b>";
+    setTimeout(() => document.getElementById("end").classList.remove("hidden"), won ? 400 : 900);
+  }
+
+  // ---------- Draw ----------
+  function drawEntity(e) {
+    ctx.save();
+    ctx.translate(e.x, e.y);
+    ctx.fillStyle = "rgba(0,0,0,.25)";
+    ctx.beginPath(); ctx.ellipse(3, 5, e.r, e.r * .85, 0, 0, 7); ctx.fill();
+    ctx.rotate(e.ang);
+    ctx.fillStyle = "#2b2f36"; ctx.fillRect(6, -3.5, 24, 7);       // gun
+    ctx.fillStyle = e.hit > 0 ? "#fff" : (e.isP ? "#3b82f6" : "#e5533d");
+    ctx.beginPath(); ctx.arc(0, 0, e.r, 0, 7); ctx.fill();
+    ctx.lineWidth = 3; ctx.strokeStyle = e.isP ? "#bfdbfe" : "#7a1f12"; ctx.stroke();
+    ctx.fillStyle = "#f2c9a0";
+    ctx.beginPath(); ctx.arc(2, 0, 7, 0, 7); ctx.fill();
+    ctx.restore();
+    if (!e.isP) {
+      ctx.fillStyle = "rgba(0,0,0,.5)"; ctx.fillRect(e.x - 18, e.y - 30, 36, 5);
+      ctx.fillStyle = "#4ade80"; ctx.fillRect(e.x - 18, e.y - 30, 36 * e.hp / 100, 5);
+    }
+  }
+
+  function draw() {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = "#10151c"; ctx.fillRect(0, 0, W, H);
+    const sc = Math.min(W, H) / 620;
+    const sx = (Math.random() - .5) * shake, sy = (Math.random() - .5) * shake;
+
+    ctx.save();
+    ctx.translate(W / 2, H / 2); ctx.scale(sc, sc);
+    ctx.translate(-player.x + sx, -player.y + sy);
+
+    ctx.fillStyle = "#3a5a40"; ctx.fillRect(0, 0, WORLD, WORLD);
+    ctx.strokeStyle = "rgba(255,255,255,.06)"; ctx.lineWidth = 1; ctx.beginPath();
+    const x0 = Math.max(0, Math.floor((player.x - W / 2 / sc) / 100) * 100), x1 = Math.min(WORLD, player.x + W / 2 / sc);
+    const y0 = Math.max(0, Math.floor((player.y - H / 2 / sc) / 100) * 100), y1 = Math.min(WORLD, player.y + H / 2 / sc);
+    for (let x = x0; x <= x1; x += 100) { ctx.moveTo(x, y0); ctx.lineTo(x, y1); }
+    for (let y = y0; y <= y1; y += 100) { ctx.moveTo(x0, y); ctx.lineTo(x1, y); }
+    ctx.stroke();
+    ctx.strokeStyle = "#1c2a20"; ctx.lineWidth = 8; ctx.strokeRect(0, 0, WORLD, WORLD);
+
+    // medkits
+    for (const p of pickups) {
+      ctx.fillStyle = "#fff"; ctx.fillRect(p.x - 11, p.y - 11, 22, 22);
+      ctx.fillStyle = "#22c55e"; ctx.fillRect(p.x - 3, p.y - 8, 6, 16); ctx.fillRect(p.x - 8, p.y - 3, 16, 6);
+    }
+    // obstacles
+    for (const o of obstacles) {
+      if (o.t === "c") {
+        ctx.fillStyle = "#1f4d2b"; ctx.beginPath(); ctx.arc(o.x, o.y, o.r, 0, 7); ctx.fill();
+        ctx.fillStyle = "#2f7a41"; ctx.beginPath(); ctx.arc(o.x - o.r * .15, o.y - o.r * .15, o.r * .68, 0, 7); ctx.fill();
+      } else {
+        ctx.fillStyle = "#8b5e34"; ctx.fillRect(o.x, o.y, o.w, o.h);
+        ctx.strokeStyle = "#5a3a1c"; ctx.lineWidth = 4; ctx.strokeRect(o.x, o.y, o.w, o.h);
+        ctx.lineWidth = 2; ctx.beginPath();
+        ctx.moveTo(o.x, o.y); ctx.lineTo(o.x + o.w, o.y + o.h);
+        ctx.moveTo(o.x + o.w, o.y); ctx.lineTo(o.x, o.y + o.h); ctx.stroke();
+      }
+    }
+    // bullets
+    ctx.strokeStyle = "#ffe066"; ctx.lineWidth = 3; ctx.lineCap = "round";
+    for (const b of bullets) {
+      ctx.beginPath(); ctx.moveTo(b.x, b.y); ctx.lineTo(b.x - b.vx * .025, b.y - b.vy * .025); ctx.stroke();
+    }
+    for (const b of bots) if (b.alive) drawEntity(b);
+    if (player.alive) drawEntity(player);
+
+    // zone
+    ctx.fillStyle = "rgba(210,30,30,.3)";
+    ctx.beginPath(); ctx.rect(-600, -600, WORLD + 1200, WORLD + 1200);
+    ctx.arc(zone.x, zone.y, zone.r, 0, Math.PI * 2); ctx.fill("evenodd");
+    ctx.strokeStyle = "#ff5a5a"; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.arc(zone.x, zone.y, zone.r, 0, Math.PI * 2); ctx.stroke();
+    if (zone.state === "hold") {
+      ctx.strokeStyle = "rgba(255,255,255,.7)"; ctx.lineWidth = 3; ctx.setLineDash([14, 10]);
+      ctx.beginPath(); ctx.arc(zone.tx, zone.ty, zone.tr, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+    }
+    ctx.restore();
+
+    // damage flash
+    if (flash > 0) { ctx.fillStyle = "rgba(255,0,0," + (flash * .7) + ")"; ctx.fillRect(0, 0, W, H); }
+
+    drawHUD();
+    drawSticks();
+  }
+
+  function drawHUD() {
+    const alive = bots.filter(b => b.alive).length + (player.alive ? 1 : 0);
+    ctx.textBaseline = "top";
+    ctx.font = "bold 15px system-ui, sans-serif";
+    ctx.fillStyle = "rgba(0,0,0,.45)"; ctx.fillRect(10, 10, 150, 28);
+    ctx.fillStyle = "#fff"; ctx.textAlign = "left";
+    ctx.fillText("👥 " + alive + "    🎯 " + kills, 18, 16);
+
+    // HP bar
+    ctx.fillStyle = "rgba(0,0,0,.5)"; ctx.fillRect(10, 44, 150, 14);
+    ctx.fillStyle = player.hp > 50 ? "#4ade80" : player.hp > 25 ? "#facc15" : "#ef4444";
+    ctx.fillRect(10, 44, 150 * player.hp / 100, 14);
+    ctx.fillStyle = "#fff"; ctx.font = "bold 11px system-ui, sans-serif";
+    ctx.fillText("HP " + Math.ceil(player.hp), 15, 46);
+
+    // zone timer
+    let msg;
+    if (zone.state === "hold") msg = "Zone " + Math.ceil(PHASES[zone.phase].hold - zone.t) + "s mein chhota hoga";
+    else if (zone.state === "shrink") msg = "⚠ Zone chhota ho raha hai!";
+    else msg = "Aakhri zone!";
+    ctx.textAlign = "center"; ctx.font = "bold 14px system-ui, sans-serif";
+    const tw = ctx.measureText(msg).width + 24;
+    ctx.fillStyle = "rgba(0,0,0,.5)"; ctx.fillRect(W / 2 - tw / 2, 10, tw, 26);
+    ctx.fillStyle = zone.state === "shrink" ? "#ff8a8a" : "#fff";
+    ctx.fillText(msg, W / 2, 15);
+
+    // kill feed
+    ctx.textAlign = "left"; ctx.font = "12px system-ui, sans-serif";
+    feed.forEach((f, i) => {
+      ctx.globalAlpha = Math.min(1, f.life);
+      ctx.fillStyle = "rgba(0,0,0,.45)"; ctx.fillRect(10, 66 + i * 20, ctx.measureText(f.t).width + 12, 18);
+      ctx.fillStyle = "#fff"; ctx.fillText(f.t, 16, 69 + i * 20);
+      ctx.globalAlpha = 1;
+    });
+
+    // minimap
+    const S = 92, mx = W - S - 10, my = 10, k = S / WORLD;
+    ctx.fillStyle = "rgba(0,0,0,.5)"; ctx.fillRect(mx, my, S, S);
+    ctx.save(); ctx.beginPath(); ctx.rect(mx, my, S, S); ctx.clip();
+    ctx.strokeStyle = "#ff5a5a"; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(mx + zone.x * k, my + zone.y * k, zone.r * k, 0, 7); ctx.stroke();
+    if (zone.state === "hold") {
+      ctx.strokeStyle = "rgba(255,255,255,.8)"; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.arc(mx + zone.tx * k, my + zone.ty * k, zone.tr * k, 0, 7); ctx.stroke();
+    }
+    ctx.fillStyle = "#60a5fa";
+    ctx.beginPath(); ctx.arc(mx + player.x * k, my + player.y * k, 3, 0, 7); ctx.fill();
+    ctx.restore();
+    ctx.strokeStyle = "rgba(255,255,255,.4)"; ctx.lineWidth = 1; ctx.strokeRect(mx, my, S, S);
+  }
+
+  function drawSticks() {
+    if (!isTouch) return;
+    const ms = stick("m"), as = stick("a");
+    const hint = (x, y, label) => {
+      ctx.globalAlpha = .18; ctx.fillStyle = "#fff";
+      ctx.beginPath(); ctx.arc(x, y, R, 0, 7); ctx.fill(); ctx.globalAlpha = .5;
+      ctx.font = "bold 12px system-ui, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(label, x, y); ctx.globalAlpha = 1;
+    };
+    const live = (s, col) => {
+      ctx.globalAlpha = .22; ctx.fillStyle = "#fff";
+      ctx.beginPath(); ctx.arc(s.ox, s.oy, R, 0, 7); ctx.fill();
+      ctx.globalAlpha = .6; ctx.fillStyle = col;
+      ctx.beginPath(); ctx.arc(s.ox + s.dx * R, s.oy + s.dy * R, 24, 0, 7); ctx.fill();
+      ctx.globalAlpha = 1;
+    };
+    if (ms.on) live(ms, "#fff"); else hint(90, H - 100, "CHALO");
+    if (as.on) live(as, "#ff6b4d"); else hint(W - 90, H - 100, "GOLI");
+    ctx.textBaseline = "top";
+  }
+
+  // ---------- Loop ----------
+  let last = 0;
+  function loop(ts) {
+    const dt = Math.min(.05, (ts - last) / 1000 || 0); last = ts;
+    if (state === "play" || state === "over") {
+      if (state === "play") update(dt);
+      else { for (const f of feed) f.life -= dt; flash = Math.max(0, flash - dt); }
+      draw();
+    } else if (player) { draw(); }
+    requestAnimationFrame(loop);
+  }
+
+  function startGame() {
+    init(); state = "play";
+    document.getElementById("menu").classList.add("hidden");
+    document.getElementById("end").classList.add("hidden");
+  }
+  document.getElementById("start").addEventListener("click", startGame);
+  document.getElementById("again").addEventListener("click", startGame);
+
+  init(); // menu ke peeche background ke liye
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
